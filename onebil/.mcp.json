@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "onebil": {
+      "type": "http",
+      "url": "https://mcp.onebil.com.br/mcp"
+    }
+  }
+}

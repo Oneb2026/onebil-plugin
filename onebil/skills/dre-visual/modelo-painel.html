@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel do DRE</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  /* Painel do DRE: cartões de resumo, cascata, tabela com barra de %. Todas as cores vêm de tokens (claro/escuro). */
+  :root{
+    --bg:#f4f6f8; --surface:#ffffff; --ink:#14202b; --muted:#5b6b7a; --line:#dde3e9; --tint:#eef2f6;
+    --accent:#0b6e8a; --pos:#1a7f4b; --neg:#c2402d; --warn-bg:#fff3d1; --warn-ink:#6b4a00;
+    --font:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --bg:#0e151c; --surface:#151f28; --ink:#e6edf3; --muted:#93a4b4; --line:#243341; --tint:#1b2834;
+      --accent:#4cb8d4; --pos:#46c07f; --neg:#f08672; --warn-bg:#3a2f0d; --warn-ink:#f1d88a; color-scheme:dark;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#0e151c; --surface:#151f28; --ink:#e6edf3; --muted:#93a4b4; --line:#243341; --tint:#1b2834;
+    --accent:#4cb8d4; --pos:#46c07f; --neg:#f08672; --warn-bg:#3a2f0d; --warn-ink:#f1d88a; color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:14px;line-height:1.45;
+       margin:0;padding-inline:16px;padding-block:24px;font-variant-numeric:tabular-nums}
+  .wrap{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+  header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end;justify-content:space-between}
+  h1{font-size:22px;font-weight:600;margin:0;letter-spacing:-.01em;text-wrap:balance}
+  .sub{color:var(--muted);margin-top:2px}
+  .badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;padding:4px 10px;border-radius:999px;
+         border:1px solid var(--line);background:var(--surface);color:var(--muted)}
+  .badge i{width:8px;height:8px;border-radius:50%;background:var(--pos)}
+  .badge.bad i{background:var(--neg)}
+  .aviso{background:var(--warn-bg);color:var(--warn-ink);padding:10px 14px;border-radius:6px;font-size:13px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+  .kpi{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px;min-width:0}
+  .kpi .r{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+  .kpi .v{font-size:24px;font-weight:600;margin-top:4px;letter-spacing:-.01em;overflow-wrap:anywhere}
+  .kpi .p{margin-top:2px;font-size:13px;color:var(--muted)}
+  .kpi.destaque{border-color:var(--accent)}
+  .neg{color:var(--neg)} .pos{color:var(--pos)}
+  section.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
+  section.card h2{font-size:15px;font-weight:600;margin:0 0 2px}
+  section.card .nota{color:var(--muted);font-size:12px;margin:0 0 12px}
+  .scroll{overflow-x:auto}
+  svg{display:block;width:100%;height:auto;overflow:visible}
+  svg text{fill:var(--muted);font-family:var(--font);font-size:11px}
+  svg text.val{fill:var(--ink);font-weight:600}
+  table{width:100%;border-collapse:collapse;min-width:520px}
+  th{font-size:12px;font-weight:500;color:var(--muted);text-align:right;padding:6px 8px;border-bottom:1px solid var(--line)}
+  th:first-child,td:first-child{text-align:left}
+  td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+  td:first-child{white-space:normal}
+  tr.total td{font-weight:600;background:var(--tint)}
+  tr.conta td:first-child{padding-left:26px;color:var(--ink)}
+  tr.conta.zero td{color:var(--muted)}
+  .pct{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+  .barra{width:70px;height:6px;background:var(--tint);border-radius:3px;position:relative;overflow:hidden;flex:none}
+  .barra b{position:absolute;top:0;bottom:0;left:0;border-radius:3px;background:var(--accent)}
+  .barra b.n{background:var(--neg)}
+  footer{color:var(--muted);font-size:12px}
+  @media (max-width:520px){ .kpi .v{font-size:20px} }
+  @media (prefers-reduced-motion:no-preference){ .barra b{transition:width .4s} }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+
+<script>
+/* ===== DADOS: a skill troca SÓ este bloco pelos valores que vieram da tool `dre` (nada calculado à mão) ===== */
+// EXEMPLO FICTÍCIO (números redondos, de nenhum cliente). Este modelo vai para o Claude de todos os clientes.
+const DATA = {
+  titulo: "DRE · Exemplo",
+  empresa: "Consolidado",
+  fonte: "OndB · ERP/BI",
+  avisos: [],
+  // cartões do topo: {rotulo, valor, pct (percentual da linha na tool), destaque}
+  kpis: [
+    {rotulo:"Receita bruta", valor:1000000.00, pct:100},
+    {rotulo:"Receita líquida", valor:800000.00, pct:80},
+    {rotulo:"Resultado operacional bruto", valor:320000.00, pct:32},
+    {rotulo:"Resultado líquido", valor:60000.00, pct:6, destaque:true}
+  ],
+  // cascata: total=true é um subtotal do DRE; total=false é uma variação (receita bruta já vem como total)
+  cascata: [
+    {nome:"Receita bruta", valor:1000000.00, total:true},
+    {nome:"Deduções", valor:-200000.00},
+    {nome:"Receita líquida", valor:800000.00, total:true},
+    {nome:"CMV", valor:-480000.00},
+    {nome:"Resultado bruto", valor:320000.00, total:true},
+    {nome:"Despesas operacionais", valor:-270000.00},
+    {nome:"Outras receitas e despesas", valor:10000.00},
+    {nome:"Resultado líquido", valor:60000.00, total:true}
+  ],
+  // linhas na ordem do modelo do ERP (tipo: "RESULTADO" = subtotal, "CONTAS" = linha de contas)
+  linhas: [
+    {descricao:"RECEITA BRUTA",tipo:"RESULTADO",valor:1000000.00,percentual:100.00},
+    {descricao:"VENDA DE MERCADORIAS",tipo:"CONTAS",valor:1000000.00,percentual:100.00},
+    {descricao:"(-) DEDUÇÕES",tipo:"RESULTADO",valor:-200000.00,percentual:-20.00},
+    {descricao:"(-) DEVOLUÇÃO DE VENDA DE MERCADORIAS",tipo:"CONTAS",valor:-30000.00,percentual:-3.00},
+    {descricao:"(-) ICMS",tipo:"CONTAS",valor:-120000.00,percentual:-12.00},
+    {descricao:"(-) PIS E COFINS",tipo:"CONTAS",valor:-50000.00,percentual:-5.00},
+    {descricao:"= RECEITA LÍQUIDA",tipo:"RESULTADO",valor:800000.00,percentual:80.00},
+    {descricao:"(-) CMV",tipo:"CONTAS",valor:-480000.00,percentual:-48.00},
+    {descricao:"= RESULTADO OPERACIONAL BRUTO",tipo:"RESULTADO",valor:320000.00,percentual:32.00},
+    {descricao:"(-) DESPESAS OPERACIONAIS",tipo:"RESULTADO",valor:-270000.00,percentual:-27.00},
+    {descricao:"(-) DESPESAS COM VENDAS",tipo:"CONTAS",valor:-90000.00,percentual:-9.00},
+    {descricao:"(-) DESPESAS ADMINISTRATIVAS",tipo:"CONTAS",valor:-150000.00,percentual:-15.00},
+    {descricao:"(-) DESPESAS FINANCEIRAS",tipo:"CONTAS",valor:-30000.00,percentual:-3.00},
+    {descricao:"(+/-) OUTRAS RECEITAS E DESPESAS",tipo:"CONTAS",valor:10000.00,percentual:1.00},
+    {descricao:"= RESULTADO LÍQUIDO DO EXERCÍCIO",tipo:"RESULTADO",valor:60000.00,percentual:6.00}
+  ],
+  // opcional (colunas = MES): {rotulos:["jun/26",...], receita:[...], resultado:[...]}. Sem comparativo: null
+  meses: null
+};
+/* ===== FIM DOS DADOS ===== */
+
+const brl = v => new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(v);
+const pct = v => new Intl.NumberFormat('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1}).format(v)+'%';
+const mi  = v => { const a=Math.abs(v); return (v<0?'−':'')+(a>=1e6? new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2}).format(a/1e6)+' mi' : a>=1e3? new Intl.NumberFormat('pt-BR',{maximumFractionDigits:0}).format(a/1e3)+' mil' : new Intl.NumberFormat('pt-BR').format(a)); };
+const limpa = s => String(s).replace(/^\s*(\(\s*[-+/]+\s*\)|=)\s*/,'').trim();
+const cap = s => { s=limpa(s).toLowerCase(); return s.charAt(0).toUpperCase()+s.slice(1); };
+const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const cls = v => v<0?'neg':'';
+
+function cascataSvg(itens){
+  // confere a cascata: variações somadas têm que chegar em cada subtotal
+  let run=0, ok=true, pts=[];
+  itens.forEach((it,i)=>{
+    if(it.total){ if(i>0 && Math.abs(run-it.valor)>1) ok=false; pts.push({a:0,b:it.valor,it}); run=it.valor; }
+    else { pts.push({a:run,b:run+it.valor,it}); run+=it.valor; }
+  });
+  const W=720,H=300,L=8,R=8,T=26,B=58, n=pts.length, step=(W-L-R)/n, bw=Math.min(54,step*0.62);
+  const lo=Math.min(0,...pts.map(p=>Math.min(p.a,p.b))), hi=Math.max(0,...pts.map(p=>Math.max(p.a,p.b)));
+  const y=v=>T+(hi-v)/(hi-lo||1)*(H-T-B);
+  let g=`<line x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>`;
+  pts.forEach((p,i)=>{
+    const x=L+i*step+(step-bw)/2, top=y(Math.max(p.a,p.b)), h=Math.max(1.5,Math.abs(y(p.a)-y(p.b)));
+    const cor=p.it.total?'var(--accent)':(p.it.valor<0?'var(--neg)':'var(--pos)');
+    g+=`<rect x="${x}" y="${top}" width="${bw}" height="${h}" rx="2" fill="${cor}"/>`;
+    if(i<n-1){ const yy=y(p.b); g+=`<line x1="${x+bw}" x2="${x+step}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-dasharray="3 3"/>`; }
+    g+=`<text class="val" x="${x+bw/2}" y="${top-6}" text-anchor="middle">${mi(p.it.valor)}</text>`;
+    const palavras=p.it.nome.split(' '), linhas=[''];
+    palavras.forEach(w=>{ if((linhas[linhas.length-1]+' '+w).trim().length>13 && linhas[linhas.length-1]) linhas.push(w); else linhas[linhas.length-1]=(linhas[linhas.length-1]+' '+w).trim(); });
+    linhas.slice(0,3).forEach((t,k)=>{ g+=`<text x="${x+bw/2}" y="${H-B+18+k*13}" text-anchor="middle">${esc(t)}</text>`; });
+  });
+  return {ok, svg:`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Cascata do DRE">${g}</svg>`};
+}
+
+function mesesSvg(m){
+  const W=720,H=240,T=24,B=30,L=8,R=8,n=m.rotulos.length, step=(W-L-R)/n, bw=Math.min(46,step*0.55);
+  const hi=Math.max(...m.receita), lo=Math.min(0,...m.resultado), y=v=>T+(hi-v)/(hi-lo||1)*(H-T-B);
+  let g=`<line x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>`, linha=[];
+  m.rotulos.forEach((r,i)=>{
+    const x=L+i*step+(step-bw)/2, cx=x+bw/2;
+    g+=`<rect x="${x}" y="${y(m.receita[i])}" width="${bw}" height="${y(0)-y(m.receita[i])}" rx="2" fill="var(--tint)" stroke="var(--line)"/>`;
+    g+=`<text class="val" x="${cx}" y="${y(m.receita[i])-6}" text-anchor="middle">${mi(m.receita[i])}</text>`;
+    g+=`<text x="${cx}" y="${H-10}" text-anchor="middle">${esc(r)}</text>`;
+    linha.push([cx,y(m.resultado[i])]);
+  });
+  g+=`<polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${linha.map(p=>p.join(',')).join(' ')}"/>`;
+  linha.forEach((p,i)=>{ g+=`<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="var(--accent)"/><text class="val" x="${p[0]}" y="${p[1]-9}" text-anchor="middle">${mi(m.resultado[i])}</text>`; });
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Receita e resultado por mês">${g}</svg>`;
+}
+
+function render(){
+  const d=DATA, c=cascataSvg(d.cascata);
+  const maxp=Math.max(1,...d.linhas.map(l=>Math.abs(l.percentual)));
+  const linhasHtml=d.linhas.map(l=>{
+    const t=l.tipo==='RESULTADO', z=Math.abs(l.valor)<0.005, w=Math.min(100,Math.abs(l.percentual)/maxp*100);
+    return `<tr class="${t?'total':'conta'}${z&&!t?' zero':''}"><td>${esc(cap(l.descricao))}</td>`+
+      `<td class="${cls(l.valor)}">${brl(l.valor)}</td>`+
+      `<td><span class="pct"><span class="barra"><b class="${l.percentual<0?'n':''}" style="width:${w}%"></b></span>${pct(l.percentual)}</span></td></tr>`;
+  }).join('');
+  document.getElementById('app').innerHTML=`
+    <header>
+      <div><h1>${esc(d.titulo)}</h1><div class="sub">${esc(d.empresa)} · ${esc(d.fonte)}</div></div>
+      <span class="badge ${c.ok?'':'bad'}"><i></i>${c.ok?'Cascata confere com o DRE do ERP':'Cascata não fecha: revisar'}</span>
+    </header>
+    ${(d.avisos||[]).map(a=>`<div class="aviso">${esc(a)}</div>`).join('')}
+    <div class="kpis">${d.kpis.map(k=>`<div class="kpi${k.destaque?' destaque':''}"><div class="r">${esc(k.rotulo)}</div><div class="v ${cls(k.valor)}">${brl(k.valor)}</div><div class="p">${pct(k.pct)} da receita bruta</div></div>`).join('')}</div>
+    <section class="card"><h2>Da receita ao resultado</h2><p class="nota">Cada barra é uma linha do DRE do ERP. Vermelho reduz, verde acrescenta.</p><div class="scroll">${c.svg}</div></section>
+    ${d.meses?`<section class="card"><h2>Mês a mês</h2><p class="nota">Barras: receita bruta. Linha: resultado líquido.</p><div class="scroll">${mesesSvg(d.meses)}</div></section>`:''}
+    <section class="card"><h2>DRE completo</h2><p class="nota">Valores e percentuais exatamente como no ERP. Percentual sobre a receita bruta.</p>
+      <div class="scroll"><table><thead><tr><th>Linha</th><th>Valor</th><th>% da receita bruta</th></tr></thead><tbody>${linhasHtml}</tbody></table></div></section>
+    <footer>Receitas positivas, custos e despesas negativos. Dados do ERP, somas feitas no servidor do OndB.</footer>`;
+}
+render();
+</script>
+</body>
+</html>
