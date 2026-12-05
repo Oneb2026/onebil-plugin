@@ -12,7 +12,7 @@
       "name": "onebil",
       "source": "./onebil",
       "description": "Conector OneBil (dados do ERP) com as skills padrão: pergunta sem resposta, DRE visual e DRE em planilha.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     }
   ]
 }

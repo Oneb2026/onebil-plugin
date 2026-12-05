@@ -1,6 +1,6 @@
 {
   "name": "onebil",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "OneBil: conecta o Claude aos dados do ERP da sua empresa (vendas, compras, estoque, financeiro, contábil, DRE) e traz as skills padrão da OneBil.",
   "author": {
     "name": "OneBil",
